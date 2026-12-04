@@ -15,8 +15,31 @@ test('pagination follows complete opaque next links and rejects partial failure'
         .mockResolvedValueOnce(response([{ id: 2 }]));
     expect(await window.CanvasDownloader.fetchCanvasApi('http://localhost/api/modules', 0)).toEqual([{ id: 1 }, { id: 2 }]);
     expect(fetch.mock.calls[1][0]).toBe('http://localhost/api/modules?opaque=second');
-    window.fetch.mockResolvedValueOnce(response([], '<http://localhost/api/modules?page=2>; rel="next"')).mockResolvedValueOnce(response({}, null, 500));
-    await expect(window.CanvasDownloader.fetchCanvasApi('http://localhost/api/modules', 0)).rejects.toThrow('500');
+    jest.useFakeTimers();
+    window.fetch.mockResolvedValueOnce(response([], '<http://localhost/api/modules?page=2>; rel="next"')).mockResolvedValue(response({}, null, 500));
+    const failing = window.CanvasDownloader.fetchCanvasApi('http://localhost/api/modules', 0);
+    const assertion = expect(failing).rejects.toThrow('500');
+    await jest.runAllTimersAsync();
+    await assertion;
+    expect(fetch).toHaveBeenCalledTimes(2 + 1 + 4); // 5xx retried 4 times before failing
+});
+
+test('a transient 500 is retried and the scan continues', async () => {
+    jest.useFakeTimers();
+    window.fetch = jest.fn().mockResolvedValueOnce(response({}, null, 503)).mockResolvedValueOnce(response([{ id: 7 }]));
+    const result = window.CanvasDownloader.fetchCanvasApi('http://localhost/api/modules', 0);
+    await jest.runAllTimersAsync();
+    expect(await result).toEqual([{ id: 7 }]);
+});
+
+test('modules whose items Canvas omitted are fetched separately', async () => {
+    window.fetch = jest.fn(async url => String(url).includes('/modules/5/items')
+        ? response([{ id: 51, type: 'File' }, { id: 52, type: 'Page' }])
+        : response([{ id: 5, items_count: 2 }, { id: 6, items: [{ id: 61 }], items_count: 1 }]));
+    const modules = await window.CanvasDownloader.fetchCourseModules('1');
+    expect(modules[0].items.map(i => i.id)).toEqual([51, 52]);
+    expect(modules[1].items.map(i => i.id)).toEqual([61]);
+    expect(fetch).toHaveBeenCalledTimes(2);
 });
 
 test('rate limiting is bounded and cross-origin pagination is rejected', async () => {

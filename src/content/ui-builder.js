@@ -221,13 +221,15 @@ window.CanvasDownloaderUI.renderFileList = function (currentFiles, onDownloadCli
     // Don't append '.file' to display names — pass empty ext for unknown types
     const displayExt = (effectiveType === 'file') ? '' : effectiveType;
     const displayName = window.CanvasDownloaderUI.getSafeDisplayName(file.resolvedName || file.text, displayExt);
-    const extClass = `cdl-badge-${ext.toLowerCase()}`;
+    // Names and links come from Canvas content (incl. student posts): never parse them as HTML.
+    const esc = value => String(value ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+    const extClass = `cdl-badge-${ext.toLowerCase().replace(/[^a-z0-9]/g, '')}`;
 
     item.innerHTML = `
-    <input type="checkbox" class="cdl-file-checkbox" data-href="${file.href}" ${selectedHrefs.has(file.href) ? 'checked' : ''}>
+    <input type="checkbox" class="cdl-file-checkbox" data-href="${esc(file.href)}" ${selectedHrefs.has(file.href) ? 'checked' : ''}>
     <div class="cdl-file-info">
-      <span class="cdl-file-badge ${extClass}">${ext}</span>
-      <span class="cdl-file-name" title="${file.text}">${displayName}</span>
+      <span class="cdl-file-badge ${extClass}">${esc(ext)}</span>
+      <span class="cdl-file-name" title="${esc(file.text)}">${esc(displayName)}</span>
     </div>
     <button type="button" class="cdl-file-download-btn" data-index="${index}" title="Download this file">
       <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16">

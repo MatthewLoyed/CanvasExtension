@@ -63,9 +63,11 @@
                 row.append(button(courseId, title, true)); card.append(row);
             }
         } else {
-            const courseId = location.pathname.match(/^\/courses\/(\d+)(?:\/|$)/)?.[1];
+            // Only overview pages: quizzes, assignment/LTI launches (New Quizzes) and other
+            // tool pages use full-height layouts that break if anything is inserted.
+            const courseId = location.pathname.match(/^\/courses\/(\d+)(?:\/(?:modules|files|announcements|assignments\/syllabus|(?:pages|wiki)(?:\/[^/]+)?))?\/?$/)?.[1];
             const content = document.getElementById('content');
-            if (courseId && content && !document.getElementById('cdl-save-offline')) content.prepend(button(courseId, document.title, false));
+            if (courseId && content && !window.CanvasDownloader?.isAssessmentPage?.() &&!document.getElementById('cdl-save-offline')) content.prepend(button(courseId, document.title, false));
         }
     }
     mount();

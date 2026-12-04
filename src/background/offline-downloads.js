@@ -19,7 +19,7 @@
         const origin = sourceOrigin(port.sender);
         const controller = new AbortController();
         let reader, started = false, pulling = false, total = 0, closed = false, remainder;
-        const timer = setTimeout(() => controller.abort(), 60000);
+        let timer = setTimeout(() => controller.abort(), 60000); // idle timeout, reset per chunk
         const send = data => { if (!closed) { try { port.postMessage(data); } catch { stop(); } } };
         const stop = () => { if (closed) return; closed = true; clearTimeout(timer); controller.abort(); reader?.cancel().catch(() => {}); };
         port.onDisconnect.addListener(stop);
@@ -43,6 +43,7 @@
                     pulling = true;
                     const part = remainder ? { value: remainder, done: false } : await reader.read();
                     remainder = null;
+                    clearTimeout(timer); timer = setTimeout(() => controller.abort(), 60000);
                     if (part.done) { send({ type: 'chunk', done: true }); clearTimeout(timer); }
                     else {
                         // Backpressure and bounded messages avoid Chrome's JSON message-size ceiling.

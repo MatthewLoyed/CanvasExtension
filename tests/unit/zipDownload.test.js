@@ -71,4 +71,19 @@ describe('ZIP download contents', () => {
         expect(await zip.file('Week 1/Notes.pdf').async('string')).toBe('one');
         expect(await zip.file('Week 2/Notes.pdf').async('string')).toBe('two');
     });
+
+    test('stops adding files once the ZIP size cap is reached', async () => {
+        const big = 150 * 1024 * 1024;
+        context.fetch = jest.fn(async url => ({
+            ok: true,
+            headers: { get: key => key === 'Content-Length' ? String(big) : 'application/pdf' },
+            body: { cancel: async () => {} },
+            arrayBuffer: async () => Buffer.from(url)
+        }));
+        await context.buildAndDownloadZip([item('A', 'one'), item('B', 'two')], 'Course', 1);
+        const statuses = messages.filter(m => m.action === 'download_file_status');
+        expect(statuses.filter(m => m.status === 'error')).toHaveLength(1);
+        expect(statuses.find(m => m.status === 'error').error).toMatch(/Too large/);
+        expect(download).toHaveBeenCalledTimes(1);
+    });
 });

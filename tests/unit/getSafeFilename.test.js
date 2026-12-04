@@ -76,3 +76,8 @@ describe('getSafeFilename', () => {
         expect(getSafeFilename('课程笔记', '.pdf')).toBe('课程笔记.pdf');
     });
 });
+
+test('reserved Windows device names with an extension are made safe', () => {
+    expect(getSafeFilename('NUL.backup', '.pdf').toUpperCase().startsWith('NUL.')).toBe(false);
+    expect(getSafeFilename('con', '.txt')).toBe('_con.txt');
+});

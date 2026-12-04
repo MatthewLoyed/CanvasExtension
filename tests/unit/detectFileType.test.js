@@ -60,3 +60,10 @@ describe('detectFileType', () => {
         expect(detectFileType('https://canvas.example.edu/pages/welcome', link, EXTENSIONS)).toBeNull();
     });
 });
+
+test('domain names that contain an extension are not files', () => {
+    const link = makeLink({ text: 'Read more' });
+    expect(detectFileType('https://www.pdfdrive.com/book', link, EXTENSIONS)).toBeNull();
+    expect(detectFileType('https://www.docusign.com/sign', link, EXTENSIONS)).toBeNull();
+    expect(detectFileType('https://example.edu/notes.pdf?v=2', link, EXTENSIONS)).toBe('.pdf');
+});

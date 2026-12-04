@@ -54,9 +54,17 @@
                 progress('Creating your ZIP…');
                 const zip = new JSZip();
                 for (const [path, content] of session.buildEntries()) zip.file(path, content);
-                const blob = await zip.generateAsync({ type: 'blob', compression: 'STORE', streamFiles: true }, info => {
-                    session.check(); progress('Creating your ZIP…', info.percent);
-                });
+                // Never throw inside JSZip's callback: it stalls generateAsync forever.
+                // Race against the abort signal instead so Cancel always settles.
+                const blob = await Promise.race([
+                    zip.generateAsync({ type: 'blob', compression: 'STORE', streamFiles: true }, info => {
+                        if (!controller.signal.aborted) progress('Creating your ZIP…', info.percent);
+                    }),
+                    new Promise((_, reject) => {
+                        const fail = () => reject(new CanvasOffline.ArchiveError('Export cancelled.', 'cancelled'));
+                        if (controller.signal.aborted) fail(); else controller.signal.addEventListener('abort', fail, { once: true });
+                    })
+                ]);
                 session.check(); progress('Saving your ZIP…');
                 const filename = `${CanvasOffline.safeName(session.title, 55)}-${context.courseId}-${new Date().toISOString().replace(/[:.]/g, '-')}.zip`;
                 await CanvasOfflineIO.saveBlob(blob, filename, controller.signal);

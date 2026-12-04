@@ -8,6 +8,11 @@
     const allowedAsset = (url, origin) => url.protocol === 'https:' && !url.username && !url.password &&
         (url.origin === origin || /(^|\.)(?:canvas-user-content\.com|inscloudgate\.net)$/i.test(url.hostname) ||
             (url.hostname === 'instructure-uploads.s3.amazonaws.com' && /^\/account_\d+\/attachments\/\d+\//.test(url.pathname)));
+    // Canvas sets locked_for_user on announcements/discussions that are merely closed for
+    // comments; lock_info.can_view says the content itself is still readable.
+    function lockedFor(data) {
+        return !!data?.locked_for_user && data.lock_info?.can_view !== true;
+    }
     function safeName(value, max = 85) {
         let name = String(value || 'Untitled').normalize('NFC').replace(/[<>:"/\\|?*\x00-\x1f\x7f]/g, '_').trim().replace(/[. ]+$/, '');
         if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name)) name = '_' + name;
@@ -218,8 +223,8 @@
             const record = { id, kind, title: title || 'Untitled', source, body: body || '',
                 path: `${kind}/${id}-${safeName(title)}.html`, updated: data.updated_at || null,
                 captured: new Date().toISOString(), due: data.due_at || null, posted: data.posted_at || null,
-                state: data.locked_for_user || data.published === false ? 'unavailable' : typeof body === 'string' ? 'ready' : 'unavailable',
-                reason: data.locked_for_user ? 'Locked for this user.' : typeof body !== 'string' ? 'Canvas did not supply a usable HTML body.' : '' };
+                state: lockedFor(data) || data.published === false ? 'unavailable' : typeof body === 'string' ? 'ready' : 'unavailable',
+                reason: lockedFor(data) ? 'Locked for this user.' : typeof body !== 'string' ? 'Canvas did not supply a usable HTML body.' : '' };
             if (record.state === 'unavailable') record.body = '';
             this.documents.push(record); this.aliases.set(new URL(source).pathname, record);
             this.progress('Reading course content…', undefined, { phase: 'scan', section: kind, item: record.title });
@@ -242,7 +247,7 @@
             if (selected.pages) tasks.push(async () => {
                 await this.collection('Pages', async () => {
                     for await (const data of this.list(`${base}/pages?include[]=body&per_page=50`)) {
-                        if (data.body == null && !data.locked_for_user && data.published !== false) {
+                        if (data.body == null && !lockedFor(data) && data.published !== false) {
                             try { Object.assign(data, (await this.get(`${base}/pages/page_id:${data.page_id}`)).data); }
                             catch (e) { if (['auth','account','cancelled','limit'].includes(e.code)) throw e; data.body = null; }
                         }
@@ -328,7 +333,7 @@
                             const bucket = item.type === 'Page' ? `pages/${encodeURIComponent(item.page_url)}` : item.type === 'Assignment' ? `assignments/${item.content_id}` : `discussion_topics/${item.content_id}`;
                             try {
                                 const data = (await this.get(`${base}/${bucket}`)).data;
-                                if (data.locked_for_user || data.published === false || data.is_quiz_assignment || data.submission_types?.some(t => ['online_quiz','discussion_topic','external_tool'].includes(t))) continue;
+                                if (lockedFor(data) || data.published === false || data.is_quiz_assignment || data.submission_types?.some(t => ['online_quiz','discussion_topic','external_tool'].includes(t))) continue;
                                 this.accountBody(data.body || data.description || data.message);
                                 this.collectReferences(data.body || data.description || data.message || '', `${this.origin}${target || `/courses/${this.courseId}`}`);
                             } catch (e) { if (['auth','account','cancelled','limit'].includes(e.code)) throw e; this.coverage.push({ name: `Module item ${item.title}`, state: 'incomplete', reason: e.message }); }
@@ -366,7 +371,7 @@
                 const bucket = doc.kind === 'pages' ? `pages/page_id:${doc.id}` : doc.kind === 'announcements' ? `discussion_topics/${doc.id}` : `assignments/${doc.id}`;
                 try {
                     const data = (await this.get(`/api/v1/courses/${this.courseId}/${bucket}`)).data;
-                    if (data.locked_for_user || data.published === false) { doc.state = 'unavailable'; doc.reason = 'Access changed after scanning.'; doc.body = ''; }
+                    if (lockedFor(data) || data.published === false) { doc.state = 'unavailable'; doc.reason = 'Access changed after scanning.'; doc.body = ''; }
                     else { doc.state = 'ready'; doc.reason = ''; }
                 } catch (e) {
                     if (['auth','cancelled','account'].includes(e.code)) throw e;
@@ -413,7 +418,7 @@
                         if (!allowedAsset(u, this.origin)) throw new Error('File host is outside the supported Canvas hosts.');
                         const timeout = new AbortController();
                         const abort = () => timeout.abort(); this.signal?.addEventListener('abort', abort, { once: true });
-                        const timer = setTimeout(abort, 60000);
+                        let timer = setTimeout(abort, 60000); // idle timeout, reset per chunk
                         try {
                             const response = await fetchAsset(u.href, { credentials: 'include', signal: timeout.signal });
                             const final = new URL(response.url || u.href);
@@ -428,6 +433,7 @@
                             const reader = response.body.getReader(); const chunks = []; let size = 0, lastReported = 0;
                             while (true) {
                                 this.check(); const part = await reader.read(); if (part.done) break;
+                                clearTimeout(timer); timer = setTimeout(abort, 60000);
                                 size += part.value.byteLength;
                                 fractions[index] = Math.max(fractions[index], Math.min(.95, size / weights[index]));
                                 if (size - lastReported >= 1024 * 1024) {

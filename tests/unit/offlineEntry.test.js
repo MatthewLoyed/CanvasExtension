@@ -31,6 +31,24 @@ test('ordinary websites and non-course pages do not get an offline action', () =
     window.eval(script); expect(document.getElementById('cdl-save-offline')).toBeNull();
 });
 
+test('quiz, assignment and LTI tool pages are left untouched', () => {
+    for (const p of ['/courses/42/quizzes/7', '/courses/42/quizzes/7/take', '/courses/42/assignments/9', '/courses/42/external_tools/3', '/courses/42/discussion_topics/5']) {
+        history.replaceState({}, '', p);
+        document.body.innerHTML = '<div id="application"></div><nav id="breadcrumbs"></nav><main id="content"><div id="quiz"></div></main>';
+        window.eval(script);
+        expect(document.getElementById('cdl-save-offline')).toBeNull();
+        expect(document.getElementById('content').firstElementChild.id).toBe('quiz');
+    }
+});
+test('course home and overview pages keep the export action', () => {
+    for (const p of ['/courses/42', '/courses/42/', '/courses/42/modules', '/courses/42/files', '/courses/42/pages/intro']) {
+        history.replaceState({}, '', p);
+        document.body.innerHTML = '<div id="application"></div><nav id="breadcrumbs"></nav><main id="content"></main>';
+        window.eval(script);
+        expect(document.getElementById('cdl-save-offline')).not.toBeNull();
+    }
+});
+
 test('active course button shows phase progress and reopens the same export',()=>{
     history.replaceState({}, '', '/');
     document.body.innerHTML='<div id="application"><a id="global_nav_dashboard_link"></a><div class="ic-DashboardCard"><a href="/courses/1">First</a></div><div class="ic-DashboardCard"><a href="/courses/2">Second</a></div></div>';

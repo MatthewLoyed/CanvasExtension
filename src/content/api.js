@@ -226,7 +226,7 @@ window.CanvasDownloader.resolveFileUrl = async function (file) {
 
         // Canvas API strategy for /files/ URLs
         const fileIdMatch = u.pathname.match(/\/files\/(\d+)/);
-        if (fileIdMatch) {
+        if (fileIdMatch && u.origin === window.location.origin) { // other sites: plain link
             const fileId = fileIdMatch[1];
             const apiUrl = `${u.origin}/api/v1/files/${fileId}`;
             try {
@@ -346,6 +346,15 @@ window.CanvasDownloader.extractCourseId = function () {
 };
 
 /**
+ * Quiz, exam and LTI tool pages (incl. New Quizzes) use full-height layouts and
+ * must never receive injected UI.
+ */
+window.CanvasDownloader.isAssessmentPage = function () {
+    return /^\/courses\/\d+\/(?:quizzes|external_tools|lti)(?:\/|$)/.test(window.location.pathname) ||
+        !!document.querySelector('iframe.tool_launch, iframe[id^="tool_content"], form[id^="tool_form"], .tool_content_wrapper');
+};
+
+/**
  * Generic paginated Canvas API fetcher.
  * Follows Link headers to collect all pages of results.
  * Includes rate-limit awareness via X-Rate-Limit-Remaining header.
@@ -371,9 +380,16 @@ window.CanvasDownloader.fetchCanvasApi = async function (url, delayMs = 800, onP
 
         let response;
         for (let attempt = 0; attempt < 4; attempt++) {
-            response = await fetch(parsed.href, { credentials: 'include' });
-            if (response.status !== 429 || attempt === 3) break;
-            const retryAfter = Math.min(30, Math.max(1, Number(response.headers.get('Retry-After')) || 5));
+            // Retry rate limits, transient server errors and network blips.
+            try {
+                response = await fetch(parsed.href, { credentials: 'include' });
+            } catch (networkError) {
+                if (attempt === 3) throw networkError;
+                await new Promise(resolve => setTimeout(resolve, 1000 * (attempt + 1)));
+                continue;
+            }
+            if ((response.status !== 429 && response.status < 500) || attempt === 3) break;
+            const retryAfter = Math.min(30, Math.max(1, Number(response.headers.get('Retry-After')) || (response.status === 429 ? 5 : attempt + 1)));
             await new Promise(resolve => setTimeout(resolve, retryAfter * 1000));
         }
 
@@ -442,6 +458,18 @@ window.CanvasDownloader.fetchCourseModules = async function (courseId, onProgres
     const url = `${origin}/api/v1/courses/${courseId}/modules?include[]=items&include[]=content_details&per_page=50`;
 
     const modules = await window.CanvasDownloader.fetchCanvasApi(url, 150, onProgress);
+    // Canvas omits `items` for modules with many items; fetch those lists separately.
+    for (const mod of modules) {
+        if (Array.isArray(mod.items) && mod.items.length >= (mod.items_count || 0)) continue;
+        if (mod.state === 'locked' || mod.locked_for_user) continue;
+        try {
+            mod.items = await window.CanvasDownloader.fetchCanvasApi(
+                `${origin}/api/v1/courses/${courseId}/modules/${mod.id}/items?include[]=content_details&per_page=50`, 150);
+        } catch (error) {
+            if (error.status !== 403 && error.status !== 404) throw error;
+            mod.items = mod.items || [];
+        }
+    }
     return modules;
 };
 
@@ -583,9 +611,11 @@ function detectFileType(href, linkElement, extensions) {
     const linkText = (linkElement.textContent || '').toLowerCase();
     const titleAttr = (linkElement.getAttribute('title') || '').toLowerCase();
 
-    // Check: extension in URL
+    // Check: extension at the end of the URL path (not anywhere, e.g. "pdfdrive.com")
+    let lowerPath = lowerHref;
+    try { lowerPath = new URL(href, window.location.href).pathname.toLowerCase(); } catch { /* use raw href */ }
     for (const ext of extensions) {
-        if (lowerHref.includes(ext)) return ext;
+        if (lowerPath.endsWith(ext)) return ext;
     }
 
     // Check: Canvas /files/ path
@@ -727,7 +757,11 @@ window.CanvasDownloader.deepScanPages = async function (courseId, pageItems, del
         }
 
         // Fetch all pages in this batch concurrently
-        const batchResults = await Promise.all(batch.map(processPage));
+        // One failing page must not abort the rest of the scan.
+        const batchResults = await Promise.all(batch.map(page => processPage(page).catch(error => {
+            console.warn('[Canvas Downloader] Skipping page after error:', error);
+            return [];
+        })));
 
         // Collect results and stream to caller
         for (const enrichedFiles of batchResults) {

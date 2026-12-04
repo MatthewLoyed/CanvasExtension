@@ -28,6 +28,7 @@
 
     // Guard: exit immediately on non-Canvas pages
     if (!isCanvasPage()) return;
+    if (window.CanvasDownloader.isAssessmentPage?.()) return;
 
     // ============================================================
     // State
@@ -420,8 +421,10 @@
         // We use a CustomEvent on the document to communicate between content scripts
         const responseId = 'cdl-response-' + Date.now() + '-' + Math.random().toString(36).substr(2, 9);
 
+        let settled = false;
         const handler = (e) => {
             if (e.detail && e.detail.responseId === responseId) {
+                settled = true;
                 document.removeEventListener('cdl-response', handler);
                 if (callback) callback(e.detail.response);
             }
@@ -432,10 +435,13 @@
             detail: { ...message, responseId: responseId }
         }));
 
-        // Timeout fallback
+        // Batch resolution of large courses can take minutes; on timeout report a
+        // failure so the toolbar never stays stuck in its loading state.
+        const batch = /batch/.test(message.action);
         setTimeout(() => {
             document.removeEventListener('cdl-response', handler);
-        }, 30000);
+            if (!settled && batch && callback) callback({ success: false, error: 'Preparing the download timed out. Try again.' });
+        }, batch ? 600000 : 30000);
     }
 
     // ============================================================

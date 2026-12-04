@@ -95,3 +95,14 @@ test('publishes progress outside the modal and clears busy state on completion o
     expect(notify.mock.calls.some(([state])=>state.busy===false)).toBe(true);
     expect(notify.mock.calls.at(-1)[0].busy).toBe(false);
 });
+
+test('cancelling while the ZIP is being built settles instead of freezing',async()=>{
+    window.JSZip=class{file(){} generateAsync(options,progress){progress({percent:10});return new Promise(()=>{});}};
+    const run=view.open({courseId:'1',title:'First',origin:location.origin});
+    await flush();
+    $('cancel').click();
+    let settled=false; run.then(()=>{settled=true;},()=>{settled=true;});
+    await flush(); await new Promise(r=>setTimeout(r,0)); await flush();
+    expect(settled).toBe(true);
+    expect(save).not.toHaveBeenCalled();
+});

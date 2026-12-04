@@ -1,6 +1,6 @@
 .cdl-export-card-action{padding:10px 12px;border-top:1px solid rgba(128,128,128,.2)}
 .cdl-export-course-button{font:600 13px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;cursor:pointer;border:1px solid var(--ic-brand-primary,#0374b5);color:var(--ic-brand-primary,#0374b5);border-radius:4px;background:var(--ic-brand-global-nav-menu-item__text-color--active,#fff);padding:7px 12px}
-#cdl-save-offline{margin:8px 8px 12px 0}
+#cdl-save-offline{margin:8px 8px 12px 0;flex:0 0 auto;align-self:flex-start;width:auto;height:auto}
 .cdl-export-course-button{max-width:100%;vertical-align:middle}
 .cdl-export-button-label{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cdl-export-course-button progress{display:block;width:100%;height:5px;margin:5px 0 0;accent-color:#fff;pointer-events:none}

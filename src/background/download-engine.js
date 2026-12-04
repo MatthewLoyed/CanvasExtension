@@ -28,7 +28,7 @@ function getSafeFilename(text, extension = ".pdf") {
     clean = clean.trim().replace(/\.+$/, '');
 
     // 4. Handle Windows reserved names (CON, PRN, AUX, NUL, COM1-9, LPT1-9)
-    const reservedRegex = /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i;
+    const reservedRegex = /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\.|$)/i;
     if (reservedRegex.test(clean)) {
         clean = "_" + clean;
     }
@@ -248,6 +248,10 @@ function _sendZipProgress(tabId, progress) {
  * @param {string} zipName
  * @param {number|undefined} tabId
  */
+// The service worker holds every file plus the base64 ZIP in memory (~3x), and
+// base64 strings above ~380 MB exceed V8's limit. Keep bundles well below that.
+const ZIP_TOTAL_LIMIT = 200 * 1024 * 1024;
+
 async function buildAndDownloadZip(items, zipName, tabId, options = {}) {
     items = prepareModuleFolders(items);
     const progress = value => _sendZipProgress(tabId, { ...value, runId: options.runId });
@@ -264,6 +268,7 @@ async function buildAndDownloadZip(items, zipName, tabId, options = {}) {
     }
 
     let done = 0;
+    let zipBytes = 0;
     let errors = options.initialErrors || 0;
     const entryPaths = new Set();
     progress({ phase: 'fetching', completed: 0, total });
@@ -277,7 +282,12 @@ async function buildAndDownloadZip(items, zipName, tabId, options = {}) {
                 (!(item.allowHtml && item.isCanvasFile) || /\/(login|sso|saml|cas)(?:[/?]|$)/i.test(resp.url || ''))) {
                 throw new Error('Received an HTML page instead of a file. Please sign in and retry.');
             }
+            const limitError = 'Too large for one ZIP. Download the remaining files without the ZIP option.';
+            const declared = Number(resp.headers.get('Content-Length')) || 0;
+            if (zipBytes + declared > ZIP_TOTAL_LIMIT) { resp.body?.cancel().catch(() => {}); throw new Error(limitError); }
             const buf = await resp.arrayBuffer();
+            if (zipBytes + buf.byteLength > ZIP_TOTAL_LIMIT) throw new Error(limitError);
+            zipBytes += Math.max(buf.byteLength, declared);
 
             const fullPath = getDownloadPath(item, useFolder, true);
             const slash = fullPath.lastIndexOf('/');

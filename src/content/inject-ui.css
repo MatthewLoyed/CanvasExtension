@@ -781,6 +781,14 @@
   animation: cdl-shake 0.4s cubic-bezier(.36, .07, .19, .97) both;
 }
 
+/* Dark themes (e.g. BetterCanvas) force a light text colour with !important, which made
+   the currentColor icon invisible on the white button. Pin icon colours explicitly. */
+.cdl-inline-btn svg { fill: #64748b !important; }
+.cdl-inline-btn:hover svg { fill: #0374B5 !important; }
+.cdl-inline-btn .cdl-inline-success-icon,
+.cdl-inline-btn.is-success svg { fill: #16a34a !important; }
+.cdl-inline-btn.is-error svg { fill: #dc2626 !important; }
+
 @keyframes cdl-shake {
 
   10%,
@@ -857,3 +865,15 @@
     transform: scale(0.8);
   }
 }
+
+/* Dark-theme extensions force light button text with !important; the dropdown stays white,
+   so pin its icon-button colours (they use currentColor). */
+.cdl-dropdown .cdl-file-download-btn { color: #71717a !important; }
+.cdl-dropdown .cdl-file-download-btn:hover { color: #0076a8 !important; }
+.cdl-dropdown .cdl-status-queued .cdl-file-download-btn { color: #999 !important; }
+.cdl-dropdown .cdl-status-loading .cdl-file-download-btn { color: #0374B5 !important; }
+.cdl-dropdown .cdl-status-success .cdl-file-download-btn { color: #00a651 !important; }
+.cdl-dropdown .cdl-status-error .cdl-file-download-btn { color: #dc2626 !important; }
+.cdl-dropdown .cdl-rescan-btn { color: #94a3b8 !important; }
+.cdl-dropdown .cdl-rescan-btn:hover,
+.cdl-dropdown .cdl-rescan-btn.is-spinning { color: #0374B5 !important; }

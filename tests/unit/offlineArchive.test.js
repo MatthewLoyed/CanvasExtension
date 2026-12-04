@@ -315,3 +315,19 @@ test('six concurrent content rechecks still detect changed locks before export',
     expect(s.documents.find(d=>d.id==='12').state).toBe('unavailable');
     expect(s.documents.find(d=>d.id==='12').body).toBe('');
 });
+
+test('announcements closed for comments are still exported; truly locked ones are not', async () => {
+    const { s } = fixture({
+        [base + '/discussion_topics']: [
+            { id: 2, title: 'Closed for comments', message: '<p>Exam on Friday</p>', locked_for_user: true, lock_info: { can_view: true } },
+            { id: 6, title: 'Locked until later', message: 'HIDDEN', locked_for_user: true, lock_info: { unlock_at: '2099-01-01T00:00:00Z' } }],
+        [base + '/discussion_topics/2']: { id: 2, locked_for_user: true, lock_info: { can_view: true } }
+    });
+    await s.scan({ announcements: true });
+    const byId = id => s.documents.find(d => d.id === id);
+    expect(byId('2').state).toBe('ready'); expect(byId('2').body).toContain('Exam on Friday');
+    expect(byId('6').state).toBe('unavailable'); expect(byId('6').body).toBe('');
+    await s.fetchFiles(async () => asset());
+    expect(byId('2').state).not.toBe('unavailable');
+    expect(s.buildEntries().get('announcements/2-Closed for comments.html')).toContain('Exam on Friday');
+});

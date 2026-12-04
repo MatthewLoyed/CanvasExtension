@@ -37,7 +37,7 @@ if (window.__cdlContentScriptLoaded) {
   const TARGET_EXTENSIONS = ['.pdf', '.docx', '.pptx', '.zip', '.xlsx', '.txt', '.doc', '.ppt', '.xls'];
 
   // Dynamic Canvas detection — works on any domain
-  const DEBUG_CANVAS_DETECTION = true;
+  const DEBUG_CANVAS_DETECTION = false; // true logs on every website visited
 
   function isCanvasPage() {
     // Check for Canvas-specific DOM landmarks
